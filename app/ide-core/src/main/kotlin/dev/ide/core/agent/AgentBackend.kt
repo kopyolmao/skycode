@@ -34,6 +34,7 @@ import dev.ide.agent.impl.builtinTools
 import dev.ide.agent.mcp.CodeAssistMcpServer
 import dev.ide.agent.mcp.FtpServer
 import dev.ide.agent.mcp.HttpMcpServer
+import dev.ide.agent.mcp.OpenCodeProjectBridge
 import dev.ide.agent.toolSchema
 import dev.ide.core.AI_CREDITS_SERVICE
 import dev.ide.core.BackendContext
@@ -758,6 +759,9 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         ctx.manager?.setPreference("settings.$AI_PAGE.opencodeDirectory", directory.trim())
         // A session belongs to one server/location; a changed endpoint needs a fresh one.
         openCodeSessionId = null
+        openCodeBridge?.close()
+        openCodeBridge = null
+        openCodeBridgeKey = null
         resetLoop()
     }
 
@@ -972,6 +976,9 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     override fun newSession() {
         creatingApp = false
         openCodeSessionId = null
+        openCodeBridge?.close()
+        openCodeBridge = null
+        openCodeBridgeKey = null
         job?.cancel()
         loop?.reset()
         loop = null
@@ -1076,6 +1083,33 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     @Volatile
     private var openCodeSessionId: String? = null
 
+    /** Serves this project's tools to OpenCode over its client-MCP WebSocket. */
+    @Volatile private var openCodeBridge: OpenCodeProjectBridge? = null
+    @Volatile private var openCodeBridgeKey: String? = null
+
+    private fun ensureOpenCodeBridge(baseUrl: String, password: String, directory: String): OpenCodeProjectBridge {
+        val key = "$baseUrl|$password|$directory"
+        if (openCodeBridgeKey != key) {
+            openCodeBridge?.close()
+            openCodeBridge = OpenCodeProjectBridge(baseUrl, password, mcpTools.tools, gate, directory = directory)
+            openCodeBridgeKey = key
+        }
+        return openCodeBridge!!
+    }
+
+    /** Tells OpenCode that the project is the phone's, not the server's cwd, and which tools reach it. */
+    private fun openCodeReminder(): String {
+        val name = ctx.servicesOrNull?.workspaceRoot?.fileName?.toString()?.takeIf { it.isNotBlank() }
+            ?: "this project"
+        return "<system-reminder>\n" +
+            "The user's project is open in SkyCode on their phone: \"$name\".\n" +
+            "Use the MCP tools whose descriptions start with \"SkyCode project\" for every read, search, " +
+            "edit and diagnostic. Start with project_overview.\n" +
+            "The filesystem of the machine running OpenCode is NOT this project. Do not inspect or edit it, " +
+            "and do not run shell commands there.\n" +
+            "</system-reminder>\n\n"
+    }
+
     override fun send(text: String) {
         if (text.isBlank() || _chatState.value.busy) return
         val cfg = resolveConfig()
@@ -1143,17 +1177,17 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         val notes = pendingNotes.toList().also { pendingNotes.clear() }
         runLoop(assistantId, userId) { sink ->
             val client = OpenCodeClient(base, cfg.apiKey.orEmpty())
+            val directory = pref("opencodeDirectory").orEmpty()
+            val bridge = ensureOpenCodeBridge(base, cfg.apiKey.orEmpty(), directory)
+            bridge.connect()?.let { failure ->
+                throw IllegalStateException("Could not attach SkyCode's project tools to OpenCode: $failure")
+            }
             val remote = openCodeSessionId
-                ?: client.createSession(
-                    "SkyCode", cfg.model, pref("opencodeDirectory").orEmpty(),
-                ).also { openCodeSessionId = it }
+                ?: client.createSession("SkyCode", cfg.model, directory).also { openCodeSessionId = it }
             // shortcut: images ride only in the native loop; OpenCode gets file/selection text and a note.
             val (prompt, images) = buildPrompt(text, attachments, notes)
-            client.run(
-                remote,
-                if (images.isEmpty()) prompt else prompt + "\n\n[" + images.size + " image attachment(s) were not sent.]",
-                cfg.model, sink, gate,
-            )
+            val imageNote = if (images.isEmpty()) "" else "\n\n[" + images.size + " image attachment(s) were not sent.]"
+            client.run(remote, openCodeReminder() + prompt + imageNote, cfg.model, sink, gate)
         }
     }
 
@@ -1799,3 +1833,4 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         const val DEFAULT_MAX_TOKENS = 8192
     }
 }
+

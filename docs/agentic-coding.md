@@ -100,9 +100,11 @@ plugin can contribute its own.
 ### OpenCode as the agent
 
 The provider list also carries **OpenCode** (`OpenCodeProvider`, `OpenCodeClient`). It is not an LLM
-adapter: selecting it routes the chat's `send` to an `opencode serve` instance, which runs its own session,
-tools and permission checks. The app streams text, reasoning, tool calls, usage and permission prompts into
-the existing transcript. See [opencode.md](opencode.md) for setup and the file-access caveat.
+adapter: selecting it routes the chat's `send` to an `opencode serve` instance, which runs its own session
+and model calls. Project tools stay on the phone: `OpenCodeProjectBridge` hosts them over OpenCode's
+client-MCP WebSocket, and the server's own file and shell tools are denied for the session. The app streams
+text, reasoning, tool calls, usage and permission prompts into the existing transcript. See
+[opencode.md](opencode.md).
 
 ### Antigravity gateway (experimental, opt-in)
 

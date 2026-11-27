@@ -85,12 +85,15 @@ class OpenCodeClient(
             put("title", title)
             if (directory.isNotBlank()) putJsonObject("location") { put("directory", directory) }
             modelRef(model)?.let { put("model", it) }
-            // Route every mutating tool through the app's permission dialog. Read-only tools stay quiet, and the
-            // app's own mode (ask/auto/plan) still decides what happens to each request.
+            // The project lives on the phone and reaches OpenCode through the client-MCP bridge, so the
+            // server's own file and shell tools are refused. The bridge gates mutating MCP calls itself.
             putJsonArray("permissions") {
-                add(buildJsonObject { put("action", "*"); put("resource", "*"); put("effect", "ask") })
-                listOf("read", "grep", "glob", "list", "todoread", "todowrite").forEach { action ->
-                    add(buildJsonObject { put("action", action); put("resource", "*"); put("effect", "allow") })
+                add(buildJsonObject { put("action", "*"); put("resource", "*"); put("effect", "allow") })
+                listOf(
+                    "read", "edit", "write", "patch", "bash", "grep", "glob", "list",
+                    "webfetch", "task", "skill", "external_directory",
+                ).forEach { action ->
+                    add(buildJsonObject { put("action", action); put("resource", "*"); put("effect", "deny") })
                 }
             }
         }
