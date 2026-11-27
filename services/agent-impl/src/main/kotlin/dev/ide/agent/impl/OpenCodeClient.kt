@@ -107,6 +107,8 @@ class OpenCodeClient(
         sink: AgentEventSink,
         gate: AgentPermissionGate,
     ) = coroutineScope {
+        // Each turn gets a fresh client, so the provider map must be read again before a model can be applied.
+        if (model.isNotBlank() && modelProviders.isEmpty()) runCatching { listModels() }
         if (model.isNotBlank()) runCatching { setModel(sessionId, model) }
         val done = CompletableDeferred<String?>()
         val connected = CompletableDeferred<Unit>()

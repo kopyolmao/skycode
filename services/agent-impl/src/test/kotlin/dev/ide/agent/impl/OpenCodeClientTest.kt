@@ -33,6 +33,7 @@ class OpenCodeClientTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.executor = Executors.newCachedThreadPool()
         val promptPosted = CountDownLatch(1)
+        var modelBody = ""
         fun json(exchange: com.sun.net.httpserver.HttpExchange, body: String) {
             val bytes = body.toByteArray()
             exchange.responseHeaders.add("Content-Type", "application/json")
@@ -40,6 +41,7 @@ class OpenCodeClientTest {
             exchange.responseBody.use { it.write(bytes) }
         }
         server.createContext("/api/model") { json(it, """{"data":[{"id":"m1","name":"M1","type":"chat","enabled":true,"providerID":"p"}]}""") }
+        server.createContext("/api/session/ses_test/model") { modelBody = it.requestBody.readBytes().decodeToString(); json(it, """{"data":{}}""") }
         server.createContext("/api/session/ses_test/prompt") { promptPosted.countDown(); json(it, """{"data":{}}""") }
         server.createContext("/api/session") { json(it, """{"data":{"id":"ses_test"}}""") }
         server.createContext("/api/event") { exchange ->
@@ -67,12 +69,13 @@ class OpenCodeClientTest {
             val events = mutableListOf<AgentEvent>()
             runBlocking {
                 OpenCodeClient("http://127.0.0.1:${server.address.port}", "").run(
-                    "ses_test", "hi", "", { events += it }, AllowAllGate,
+                    "ses_test", "hi", "m1", { events += it }, AllowAllGate,
                 )
             }
             assertEquals("Hello there", events.filterIsInstance<AgentEvent.AssistantTextDelta>().joinToString("") { it.text })
             assertEquals("read a.kt", events.filterIsInstance<AgentEvent.ToolCallStarted>().single().displaySummary)
             assertEquals("file body", events.filterIsInstance<AgentEvent.ToolCallFinished>().single().resultSummary)
+            assertTrue(modelBody.contains("\"providerID\":\"p\""), modelBody)
             val usage = events.filterIsInstance<AgentEvent.TurnCompleted>().single().usage
             assertEquals(10, usage?.inputTokens)
             assertEquals(7, usage?.outputTokens)
