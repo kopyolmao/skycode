@@ -680,8 +680,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // versionCode must exceed the last published release (the previous-codebase app reached ~29).
-        versionCode = 142
-        versionName = "1.0.2"
+        versionCode = 143
+        versionName = "1.0.3"
         // connectedAndroidTest harness (the on-device Kotlin-compiler discovery spike).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -1429,5 +1429,6 @@ dependencies {
 // (The `minified` variant used to swap in a dex-stripped copy of the stock bundletool jar here, because
 // whole-program R8 refuses a jar mixing .class and .dex. bundletool now comes from :art-compat, relocated and
 // with those archive-dex stubs already left out, so every variant dexes the same jar.)
+
 
 
