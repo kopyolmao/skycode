@@ -1039,6 +1039,9 @@ data class UiAgentConfig(
     /** An optional extra CA certificate (PEM) to trust for the gateway endpoint — for a custom host behind a
      *  private/regional CA not in the system trust store (e.g. GigaChat's Russian Trusted Root CA). */
     val gatewayCaCert: String = "",
+    /** The OpenCode provider: its server URL and the project's path on that server (blank = server cwd). */
+    val openCodeUrl: String = "",
+    val openCodeDirectory: String = "",
 )
 
 /** A pending write-permission prompt (ASK_EACH mode). [changes] previews what the call would do, when known. */

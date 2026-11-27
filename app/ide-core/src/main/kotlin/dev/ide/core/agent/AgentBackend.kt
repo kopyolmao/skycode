@@ -26,6 +26,8 @@ import dev.ide.agent.impl.RequestPacer
 import dev.ide.agent.impl.HistoryCompactor
 import dev.ide.agent.impl.KeyFailoverClient
 import dev.ide.agent.impl.OkHttpLlmTransport
+import dev.ide.agent.impl.OpenCodeClient
+import dev.ide.agent.impl.OpenCodeProvider
 import dev.ide.agent.impl.OpenRouterUsage
 import dev.ide.agent.impl.SystemPrompt
 import dev.ide.agent.impl.builtinTools
@@ -133,10 +135,10 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         manager.setPreference("settings.$AI_PAGE.$FREE_AI_DEFAULT_ADOPTED", "true")
         val selected = pref("provider") ?: return
         if (selected == FREE_AI) return
-        val usable = if (selected == GATEWAY) {
-            !pref("gatewayBaseUrl").isNullOrBlank()
-        } else {
-            !pref(keyField(selected)).isNullOrBlank() || backupKeys(selected).isNotEmpty()
+        val usable = when (selected) {
+            GATEWAY -> !pref("gatewayBaseUrl").isNullOrBlank()
+            OPENCODE -> !pref("opencodeBaseUrl").isNullOrBlank()
+            else -> !pref(keyField(selected)).isNullOrBlank() || backupKeys(selected).isNotEmpty()
         }
         if (!usable) manager.setPreference("settings.$AI_PAGE.provider", FREE_AI)
     }
@@ -536,13 +538,15 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         val caCertificatePem: String? = null,
         /** Keys tried in order after [apiKey] when it hits a limit or is rejected. */
         val backupKeys: List<String> = emptyList(),
+        /** Overrides the key-based readiness check (OpenCode is ready once its server URL is set). */
+        private val readyOverride: Boolean? = null,
     ) {
         /** Every key, the main one first. */
         val keys: List<String> get() = (listOfNotNull(apiKey) + backupKeys).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
         /** A custom gateway is often a local server (Ollama, LM Studio) that takes no key; its URL is what it needs. */
         val ready: Boolean
-            get() = if (selectedId == GATEWAY) !baseUrl.isNullOrBlank() else keys.isNotEmpty()
+            get() = readyOverride ?: if (selectedId == GATEWAY) !baseUrl.isNullOrBlank() else keys.isNotEmpty()
     }
 
     private fun resolveConfig(): ResolvedConfig {
@@ -556,6 +560,18 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                 baseUrl = pref("gatewayBaseUrl"),
                 caCertificatePem = pref("gatewayCaCert"),
                 backupKeys = backupKeys(GATEWAY),
+            )
+        }
+        if (selected == OPENCODE) {
+            val base = pref("opencodeBaseUrl")
+            return ResolvedConfig(
+                selectedId = OPENCODE,
+                clientProviderId = OPENCODE,
+                // The "key" is the server password; an unsecured loopback server takes none.
+                apiKey = pref(keyField(OPENCODE)),
+                model = chosenModel(OPENCODE).orEmpty(),
+                baseUrl = base,
+                readyOverride = !base.isNullOrBlank(),
             )
         }
         val provider = registry.provider(selected)
@@ -639,6 +655,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         "gemini" -> "geminiKey"
         "openrouter" -> "openrouterKey"
         GATEWAY -> "gatewayKey"
+        OPENCODE -> "opencodeKey"
         else -> "anthropicKey"
     }
 
@@ -678,6 +695,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             gatewayBaseUrl = pref("gatewayBaseUrl").orEmpty(),
             gatewayModel = pref("gatewayModel").orEmpty(),
             gatewayCaCert = pref("gatewayCaCert").orEmpty(),
+            openCodeUrl = pref("opencodeBaseUrl").orEmpty(),
+            openCodeDirectory = pref("opencodeDirectory").orEmpty(),
         )
     }
 
@@ -731,6 +750,14 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         ctx.manager?.setPreference("settings.$AI_PAGE.gatewayBaseUrl", baseUrl)
         ctx.manager?.setPreference("settings.$AI_PAGE.gatewayModel", model)
         ctx.manager?.setPreference("settings.$AI_PAGE.gatewayCaCert", caCert)
+        resetLoop()
+    }
+
+    override fun setOpenCode(baseUrl: String, directory: String) {
+        ctx.manager?.setPreference("settings.$AI_PAGE.opencodeBaseUrl", baseUrl.trim())
+        ctx.manager?.setPreference("settings.$AI_PAGE.opencodeDirectory", directory.trim())
+        // A session belongs to one server/location; a changed endpoint needs a fresh one.
+        openCodeSessionId = null
         resetLoop()
     }
 
@@ -944,6 +971,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
 
     override fun newSession() {
         creatingApp = false
+        openCodeSessionId = null
         job?.cancel()
         loop?.reset()
         loop = null
@@ -957,6 +985,16 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     }
 
     override fun stop() {
+        val cfg = resolveConfig()
+        if (cfg.selectedId == OPENCODE) {
+            val remote = openCodeSessionId
+            val base = cfg.baseUrl
+            if (remote != null && !base.isNullOrBlank()) {
+                scope.launch(Dispatchers.IO) {
+                    runCatching { OpenCodeClient(base, cfg.apiKey.orEmpty()).interrupt(remote) }
+                }
+            }
+        }
         job?.cancel()
         pendingPermission?.complete(false)
         finishStreaming()
@@ -1034,8 +1072,17 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         return built
     }
 
+    /** The OpenCode session this chat is talking to, created on the first send and dropped by [newSession]. */
+    @Volatile
+    private var openCodeSessionId: String? = null
+
     override fun send(text: String) {
         if (text.isBlank() || _chatState.value.busy) return
+        val cfg = resolveConfig()
+        if (cfg.selectedId == OPENCODE) {
+            sendOpenCode(text, cfg)
+            return
+        }
         val activeLoop = ensureLoop() ?: return
         val attachments = _chatState.value.pendingAttachments
         val sessionId = _chatState.value.sessionId ?: UUID.randomUUID().toString()
@@ -1060,8 +1107,60 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         }
     }
 
+    /**
+     * A turn against an OpenCode server. The server keeps the session, so [openCodeSessionId] is reused across
+     * sends; the local loop's tools and checkpoints are not involved.
+     */
+    private fun sendOpenCode(text: String, cfg: ResolvedConfig) {
+        if (_chatState.value.creatingApp) {
+            appendError("Creating a new app needs a built-in provider. Pick one, create the project, then switch back to OpenCode.")
+            return
+        }
+        val base = cfg.baseUrl?.takeIf { it.isNotBlank() } ?: run {
+            appendError("Add the OpenCode server URL first. Tap the key icon to manage providers.")
+            return
+        }
+        // The OpenCode session owns the history; a native loop left over from another provider must not be
+        // saved with this transcript.
+        loop = null
+        loopSignature = null
+        loopClientSignature = null
+        pendingHistory = null
+        val attachments = _chatState.value.pendingAttachments
+        val sessionId = _chatState.value.sessionId ?: UUID.randomUUID().toString()
+        val userId = msgIds.incrementAndGet()
+        val assistantId = msgIds.incrementAndGet()
+        _chatState.update {
+            it.copy(
+                messages = it.messages +
+                    UiAgentMessage(userId, UiAgentRole.USER, text, attachments = attachments) +
+                    UiAgentMessage(assistantId, UiAgentRole.ASSISTANT, streaming = true),
+                busy = true,
+                pendingAttachments = emptyList(),
+                sessionId = sessionId,
+            )
+        }
+        val notes = pendingNotes.toList().also { pendingNotes.clear() }
+        runLoop(assistantId, userId) { sink ->
+            val client = OpenCodeClient(base, cfg.apiKey.orEmpty())
+            val remote = openCodeSessionId
+                ?: client.createSession(
+                    "SkyCode", cfg.model, pref("opencodeDirectory").orEmpty(),
+                ).also { openCodeSessionId = it }
+            // shortcut: images ride only in the native loop; OpenCode gets file/selection text and a note.
+            val (prompt, images) = buildPrompt(text, attachments, notes)
+            client.run(
+                remote,
+                if (images.isEmpty()) prompt else prompt + "\n\n[" + images.size + " image attachment(s) were not sent.]",
+                cfg.model, sink, gate,
+            )
+        }
+    }
+
     override fun retry() {
         if (_chatState.value.busy) return
+        // OpenCode's session is server-side; a failed turn is retried by sending the message again.
+        if (resolveConfig().selectedId == OPENCODE) return
         val activeLoop = ensureLoop() ?: return
         if (!activeLoop.canResume()) return
         val assistantId = msgIds.incrementAndGet()
@@ -1647,6 +1746,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         const val AI_PAGE = "ai"
         const val MODE_PREF = "agent.permissionMode"
         const val GATEWAY = "gateway"
+        /** OpenCode as the in-app agent, served over HTTP ([OpenCodeClient]). */
+        const val OPENCODE = OpenCodeProvider.ID
         /** CodeAssist Free AI ([CodeAssistFreeProvider]). */
         const val FREE_AI = CodeAssistFreeProvider.ID
         /** Stands in for the free tier's key; the provider ignores it and sends the session's access token. */

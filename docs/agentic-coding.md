@@ -97,6 +97,13 @@ Default model per provider is the strongest current model; the model is user-sel
 Adding a provider is implementing `LlmProvider`; the client resolves providers through a registry, so a
 plugin can contribute its own.
 
+### OpenCode as the agent
+
+The provider list also carries **OpenCode** (`OpenCodeProvider`, `OpenCodeClient`). It is not an LLM
+adapter: selecting it routes the chat's `send` to an `opencode serve` instance, which runs its own session,
+tools and permission checks. The app streams text, reasoning, tool calls, usage and permission prompts into
+the existing transcript. See [opencode.md](opencode.md) for setup and the file-access caveat.
+
 ### Antigravity gateway (experimental, opt-in)
 
 `AntigravityProvider` reaches Google's Code Assist backend

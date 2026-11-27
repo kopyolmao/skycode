@@ -24,6 +24,10 @@
     <string name="chat_ca_cert">CA certificate (optional)</string>
     <string name="chat_ca_cert_hint">Paste a CA certificate (PEM) only if the endpoint uses a private or regional CA not trusted by the system (e.g. GigaChat). It is trusted in addition to system CAs; the chain is still verified.</string>
     <string name="chat_gateway_hint">OpenAI-compatible: OpenRouter, LiteLLM, or a self-hosted endpoint.</string>
+    <string name="chat_opencode_url">Server URL</string>
+    <string name="chat_opencode_directory">Project path on the server (optional)</string>
+    <string name="chat_opencode_password">Server password (optional)</string>
+    <string name="chat_opencode_hint">Run `opencode serve` in this project, or point the path above at the same project on that machine. The server works on its own copy of the files.</string>
     <string name="chat_done">Done</string>
     <string name="chat_placeholder">Ask about your code, or describe a change</string>
     <string name="chat_empty_title">AI coding agent</string>

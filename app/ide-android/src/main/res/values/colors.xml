@@ -7,4 +7,6 @@
     <color name="splash_background">#0E0E12</color>
     <!-- The winter launcher icon's night, the same navy as the in-app winter card. -->
     <color name="ic_launcher_snowflake_background">#0E1424</color>
+    <color name="ic_launcher_sky_background">#0B1220</color>
 </resources>
+

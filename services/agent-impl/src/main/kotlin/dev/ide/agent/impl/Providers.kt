@@ -12,6 +12,7 @@ object AgentProviders {
             OpenAiProvider(transport),
             GeminiProvider(transport),
             OpenRouterProvider(transport),
+            OpenCodeProvider(),
         )
 
     fun registry(transport: LlmTransport = OkHttpLlmTransport()): LlmProviderRegistry =

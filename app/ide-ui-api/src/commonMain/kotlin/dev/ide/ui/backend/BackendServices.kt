@@ -2287,6 +2287,10 @@ interface AgentService {
      *  certificate PEM to trust for an endpoint behind a private/regional CA — blank = system trust only). */
     fun setGateway(baseUrl: String, model: String, caCert: String)
 
+    /** Configure the OpenCode server the "OpenCode" provider talks to: its URL and the project's path there
+     *  (blank = the server's own working directory). The provider's key field holds the server password. */
+    fun setOpenCode(baseUrl: String, directory: String) {}
+
     /**
      * The models the custom gateway reports serving, read with its saved base URL, key and certificate. Null
      * when the list could not be read: no base URL yet, the endpoint is unreachable, or it has no model list.

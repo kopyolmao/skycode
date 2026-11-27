@@ -83,6 +83,10 @@ import dev.ide.agent.ui.generated.resources.chat_openrouter_hint
 import dev.ide.agent.ui.generated.resources.chat_openrouter_or_paste
 import dev.ide.agent.ui.generated.resources.chat_openrouter_sign_in
 import dev.ide.agent.ui.generated.resources.chat_openrouter_waiting
+import dev.ide.agent.ui.generated.resources.chat_opencode_directory
+import dev.ide.agent.ui.generated.resources.chat_opencode_hint
+import dev.ide.agent.ui.generated.resources.chat_opencode_password
+import dev.ide.agent.ui.generated.resources.chat_opencode_url
 import dev.ide.agent.ui.generated.resources.chat_providers_subtitle
 import dev.ide.agent.ui.generated.resources.chat_providers_title
 import dev.ide.agent.ui.generated.resources.chat_remove_key
@@ -142,10 +146,13 @@ internal fun AgentProvidersSheet(backend: IdeBackend, onClose: () -> Unit) {
                             gatewayBaseUrl = cfg.gatewayBaseUrl,
                             gatewayModel = cfg.gatewayModel,
                             gatewayCaCert = cfg.gatewayCaCert,
+                            openCodeUrl = cfg.openCodeUrl,
+                            openCodeDirectory = cfg.openCodeDirectory,
                             onSelect = { select(provider.id) },
                             onSetKey = { backend.agent.setProviderKey(provider.id, it) },
                             onSetBackupKeys = { backend.agent.setProviderBackupKeys(provider.id, it) },
                             onSetGateway = { url, model, ca -> backend.agent.setGateway(url, model, ca) },
+                            onSetOpenCode = { url, dir -> backend.agent.setOpenCode(url, dir) },
                             onFetchGatewayModels = { backend.agent.fetchGatewayModels() },
                             signIn = if (provider.id == OPENROUTER && backend.agent.openRouterSignInSupported()) {
                                 { OpenRouterSignInBlock(backend, signIn) }
@@ -204,16 +211,20 @@ private fun ProviderCard(
     gatewayBaseUrl: String,
     gatewayModel: String,
     gatewayCaCert: String,
+    openCodeUrl: String,
+    openCodeDirectory: String,
     onSelect: () -> Unit,
     onSetKey: (String) -> Unit,
     onSetBackupKeys: (List<String>) -> Unit,
     onSetGateway: (String, String, String) -> Unit,
+    onSetOpenCode: (String, String) -> Unit,
     /** Reads the gateway's model list with the saved settings; null when it could not be read. */
     onFetchGatewayModels: suspend () -> List<UiAgentModel>?,
     /** A browser sign-in offered above the key field (OpenRouter), or null. */
     signIn: (@Composable () -> Unit)? = null,
 ) {
     val isGateway = provider.id == "gateway"
+    val isOpenCode = provider.id == "opencode"
     // CodeAssist Free AI runs on the store sign-in, not a key: its card shows the wallet instead of key fields.
     val keyless = provider.id == FREE_AI_PROVIDER
     // Keyed on the stored key too: a browser sign-in replaces it while the sheet is open.
@@ -222,8 +233,14 @@ private fun ProviderCard(
     var baseUrl by remember(provider.id) { mutableStateOf(oneLine(gatewayBaseUrl)) }
     var model by remember(provider.id) { mutableStateOf(gatewayModel) }
     var caCert by remember(provider.id) { mutableStateOf(gatewayCaCert) }
+    var ocUrl by remember(provider.id) { mutableStateOf(openCodeUrl) }
+    var ocDir by remember(provider.id) { mutableStateOf(openCodeDirectory) }
     // A gateway is often a local server that takes no key, so its URL alone makes it usable.
-    val hasKey = if (isGateway) baseUrl.isNotBlank() else key.isNotBlank() || backups.any { it.isNotBlank() }
+    val hasKey = when {
+        isGateway -> baseUrl.isNotBlank()
+        isOpenCode -> ocUrl.isNotBlank()
+        else -> key.isNotBlank() || backups.any { it.isNotBlank() }
+    }
     val shape = RoundedCornerShape(Ca.radius.md)
     val scheme = MaterialTheme.colorScheme
     // A selected card is a tonal container, so its text and its radio dot take the container's own content
@@ -258,9 +275,15 @@ private fun ProviderCard(
         }
         if (selected) {
             signIn?.invoke()
-            if (!keyless) {
+            if (!keyless && !isOpenCode) {
                 SecretField(key, stringResource(if (isGateway) Res.string.chat_api_key_optional else Res.string.chat_api_key)) { key = it; onSetKey(it) }
                 BackupKeys(backups) { backups = it; onSetBackupKeys(it) }
+            }
+            if (isOpenCode) {
+                PlainField(ocUrl, stringResource(Res.string.chat_opencode_url)) { ocUrl = oneLine(it); onSetOpenCode(ocUrl, ocDir) }
+                PlainField(ocDir, stringResource(Res.string.chat_opencode_directory)) { ocDir = it; onSetOpenCode(ocUrl, ocDir) }
+                SecretField(key, stringResource(Res.string.chat_opencode_password)) { key = it; onSetKey(it) }
+                Text(stringResource(Res.string.chat_opencode_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
             if (isGateway) {
                 // A single-line field shows only the first line of a multi-line paste, so a pasted "URL + key" block

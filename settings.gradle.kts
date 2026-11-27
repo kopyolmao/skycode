@@ -1,4 +1,4 @@
-rootProject.name = "codeassist"
+rootProject.name = "skycode"
 
 pluginManagement {
     // build-logic hosts plugins that depend on AGP (the `dev.ide.kotlinc-art` Kotlin-compiler-on-ART
@@ -311,3 +311,4 @@ val included = rootProject.children.map { it.name }.toSet()
 layers.forEach { (layer, modules) ->
     modules.filter { it in included }.forEach { project(":$it").projectDir = file("$layer/$it") }
 }
+

@@ -1,5 +1,9 @@
 # CodeAssist
 
+> **SkyCode** is a fork of CodeAssist that can run OpenCode as the in-app AI agent. Pick **OpenCode** in
+> the AI provider list and point it at an `opencode serve` instance; see [docs/opencode.md](docs/opencode.md).
+> The rest of this README describes the upstream IDE.
+
 [![CI](https://img.shields.io/github/actions/workflow/status/tyron12233/CodeAssist/ci.yml?branch=main&label=CI)](https://github.com/tyron12233/CodeAssist/actions)
 [![Release](https://img.shields.io/github/v/release/tyron12233/CodeAssist?display_name=tag&sort=semver)](https://github.com/tyron12233/CodeAssist/releases)
 [![License](https://img.shields.io/github/license/tyron12233/CodeAssist)](LICENSE)

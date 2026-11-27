@@ -7,6 +7,8 @@ and follow the links into each subsystem.
   abstraction, the concurrency model, and how extension points fit together.
 - [modules.md](modules.md) — the module map: every module, its package(s), and its responsibility,
   with the acyclic dependency direction.
+- [opencode.md](opencode.md) — running OpenCode as the in-app agent: server setup, the provider fields,
+  the HTTP/SSE handshake, permissions, and the file-access caveat.
 - [writing-plugins.md](writing-plugins.md) — the step-by-step guide to writing a plugin: the `Plugin`
   SPI, extension points, scoped services, events and logging, settings pages, actions, Compose UI
   contributions (tool windows, screens, overlays), shipping a plugin as its own installable app, and the
